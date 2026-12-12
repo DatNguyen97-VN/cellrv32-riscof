@@ -15,6 +15,78 @@ from riscof.pluginTemplate import pluginTemplate
 
 logger = logging.getLogger()
 
+
+# ---------------------------------------------------------------------------
+# Extension -> testbench generic.
+#   * value = name of the generic in cellrv32_riscof_tb (passed as -g<name>=true)
+#   * value = None  -> the testbench does not expose a generic for it (the
+#     extension is then either always on in the testbench or not implemented);
+#     nothing is passed, and a warning is logged once so it is not forgotten.
+# When you add a generic to the testbench, put its name here - nothing else
+# in this file needs to change.
+# ---------------------------------------------------------------------------
+TB_GENERIC = {
+    # single-letter extensions
+    'e':      'RISCV_E',
+    'm':      'RISCV_M',
+    'c':      'RISCV_C',
+    'b':      'RISCV_B',
+    'u':      'RISCV_U',
+    'a':      None,
+    # multi-letter extensions
+    'zfinx':  'RISCV_Zfinx',
+    'zhinx':  'RISCV_Zhinx',
+    'zicond': 'RISCV_Zicond',
+}
+
+_warned = set()
+
+
+def isa_extensions(march, test_path=""):
+    """Return the set of extension names (lower case) enabled by a march string.
+
+    Single letters are only taken from the part before the first 'z' / '_' / 'x'
+    (e.g. 'imac' in 'rv32imac_zicsr_zifencei'); multi-letter extensions are matched
+    as whole names, so letters inside e.g. 'zifencei' never enable anything.
+    """
+    m = march.lower()
+    mm = re.match(r'^rv(?:32|64)(.*)$', m)
+    rest = mm.group(1) if mm else m
+    head = re.split(r'[_zx]', rest, maxsplit=1)[0]       # single-letter part
+    if head.startswith('g'):                             # G = IMAFD (+Zicsr/Zifencei)
+        head = 'imafd' + head[1:]
+    exts = set(head)                                     # i e m a c b u ...
+    exts |= set(re.findall(r'z[a-y0-9]+', rest[len(head):]))   # zicsr, zba, zfinx ...
+
+    # derived / implied
+    if exts & {'zba', 'zbb', 'zbc', 'zbs'}:
+        exts.add('b')                                    # TB has one B generic
+    if 'zca' in exts:
+        exts.add('c')
+    if 'privilege' in test_path:
+        exts.add('c')                                    # 'privilege' tests also require C
+    if 'zhinx' in exts:
+        exts.add('zfinx')                                # Zhinx builds on Zfinx
+    return exts
+
+
+def march_to_generics(march, test_path=""):
+    """Translate a RISCOF march/isa string into testbench generic flags."""
+    exts = isa_extensions(march, test_path)
+    flags = []
+    for ext, generic in TB_GENERIC.items():
+        if ext not in exts:
+            continue
+        if generic is None:
+            if ext not in _warned:
+                _warned.add(ext)
+                logger.warning("ISA requests '%s' but TB_GENERIC has no generic for it; "
+                               "nothing passed to the testbench" % ext)
+            continue
+        flags.append('-g%s=true' % generic)
+    return flags
+
+
 class cellrv32(pluginTemplate):
     __model__ = "cellrv32"
 
@@ -72,10 +144,12 @@ class cellrv32(pluginTemplate):
        # capture the architectural test-suite directory.
        self.suite_dir = suite
 
+       # -mno-relax: newer binutils fill alignment padding with 2-byte c.nop when relaxation
+       # is on, which breaks non-C tests on the DUT; keep padding as plain 4-byte nops.
        # Note the march is not hardwired here, because it will change for each
        # test. Similarly the output elf name and compile macros will be assigned later in the
        # runTests function
-       self.compile_cmd = 'riscv{1}-unknown-elf-gcc -march={0} \
+       self.compile_cmd = 'riscv{1}-unknown-elf-gcc -march={0} -mno-relax \
          -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles -g\
          -T '+self.pluginpath+'/env/link.ld\
          -I '+self.pluginpath+'/env/\
@@ -171,20 +245,10 @@ class cellrv32(pluginTemplate):
           logger.debug('DUT executing ' + execute)
           utils.shellCommand(execute).run()
 
-          # prepare run of GHDL simulation
+          # prepare run simulation
           execute = 'sh ./sim/questa_sim.sh'
           # set TB generics according to MARCH test case
-          if "e" in marchstr:
-              execute += ' -gRISCV_E=true'
-          if "m" in marchstr:
-              execute += ' -gRISCV_M=true'
-          # 'privilege' tests also require C extension
-          if "c" in marchstr or "privilege" in test:
-              execute += ' -gRISCV_C=true'
-          if "b" in marchstr:
-              execute += ' -gRISCV_B=true'
-          if "u" in marchstr:
-              execute += ' -gRISCV_U=true'
+          execute += ''.join(' ' + f for f in march_to_generics(marchstr, test))
           logger.debug('DUT executing ' + execute)
           utils.shellCommand(execute).run()
 
@@ -196,6 +260,10 @@ class cellrv32(pluginTemplate):
           logger.debug('DUT executing ' + execute)
           utils.shellCommand(execute).run()
 
+          # copy the simulation log file
+          execute = 'cp -f ./sim/DUT-cellrv32-sim_log.log {0}/.'.format(test_dir)
+          logger.debug('DUT executing ' + execute)
+          utils.shellCommand(execute).run()
 
       # if target runs are not required then we simply exit as this point after running all
       # the makefile targets.
