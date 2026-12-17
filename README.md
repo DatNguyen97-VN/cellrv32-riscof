@@ -1,4 +1,6 @@
 # CELLRV32 Core Verification using RISCOF
+[![RISCOF core verification](https://img.shields.io/badge/failing-FF0000?style=plastic&logo=amazoncloudwatch&label=cellrv32-riscof)](https://github.com/stnolting/neorv32-riscof.git)
+
 
 1. [Prerequisites](#Prerequisites)
 2. [Setup Configuration](#Setup-Configuration)
@@ -9,12 +11,16 @@ This repository is a port of the "**RISCOF** RISC-V Architectural Test Framework
 user and privileged ISA specifications. **Sail RISC-V** is used as reference model.
 Currently, the following tests are supported:
 
+- [ ] `rv32i_m\C` - atomic instructions
 - [x] `rv32i_m\B` - bit-manipulation (`Zba`, `Zbb`, `Zbc`, `Zbs`)
 - [x] `rv32i_m\C` - compressed instructions
 - [x] `rv32i_m\I` - base integer ISA
 - [x] `rv32i_m\M` - hardware multiplication and division
 - [x] `rv32i_m\privilege` - privileged machine architecture
 - [x] `rv32i_m\Zifencei` - instruction stream synchronization
+- [x] `rv32i_m\Zicond` - integer conditional operations
+- [ ] `rv32i_m\F` - single-precision floating-point operations
+- [ ] `rv32i_m\Zfh` - half-precision floating-point operations
 
 :bulb: The general structure of this repository was setup according to the
 [RISCOF installation guide](https://riscof.readthedocs.io/en/stable/installation.html).
@@ -82,7 +88,7 @@ specific: the image generator) to generate a memory initialization file from a c
 :books: The "simulation mode" feature of the processor's UART0 module is used to _dump_ the test result data
 (= the _test signature_) to a file. More information regarding the UART simulation mode can be found in the CELLRV32 documentation.
 
-The testbench also provides a "trigger mechanism" to quit the current simulation using VHDL08's `finish`
+The testbench also provides a "trigger mechanism" to quit the current simulation using `finish`
 statement. Quitting the simulation is triggered by writing `0xCAFECAFE` to address `0xF0000000`, which
 is implemented (software) by the DUT-specific plugin environment module.
 
