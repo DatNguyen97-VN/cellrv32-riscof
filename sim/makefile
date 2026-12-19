@@ -1,43 +1,42 @@
-# Convert main.elf into an executable memory initialization file main.hex
-# and a disassembly listing main.asm
+# main.elf -> main.bin / main.hex / main.asm, then simulate and make DUT-cellrv32.signature
 
-current_dir = $(shell pwd)
-
-# Path to CELLRV32 executable generator
-CELLRV32_EXG_PATH = ../cellrv32/sw/image_gen
-
-# RISC-V GCC
-RISCV_PREFIX ?= riscv32-unknown-elf-
-OBJCOPY = $(RISCV_PREFIX)objcopy
-OBJDUMP = $(RISCV_PREFIX)objdump
-
-# objdump options for main.asm (add source lines with: make OBJDUMP_FLAGS="-d -S -z")
+RISCV_PREFIX  ?= riscv32-unknown-elf-
+# add source lines with: make OBJDUMP_FLAGS="-d -S -z"
 OBJDUMP_FLAGS ?= -d
+IMAGE_GEN     := ../cellrv32/sw/image_gen/image_gen
 
-# Host native compiler
-CC_X86 = gcc -Wall -O -g
+SETUP_SCRIPT  ?= ./questa_setup.sh
+SIM_SCRIPT    ?= ./questa_sim.sh
+# e.g. SIM_ARGS="-gRISCV_C=true -gRISCV_F=true"
+SIM_ARGS      ?= -gRISCV_F=true
+# -all = run until the testbench finishes
+export QUESTA_TIMEOUT ?= -all
 
-# CELLRV32 executable image generator
-IMAGE_GEN = $(CELLRV32_EXG_PATH)/image_gen
+UART_OUT  := cellrv32.uart0.sim_mode.data.out
+SIGNATURE := DUT-cellrv32.signature
 
-# install/compile tools
-$(IMAGE_GEN): $(CELLRV32_EXG_PATH)/image_gen.c
-	@echo Compiling $(IMAGE_GEN)
-	@$(CC_X86) $< -o $(IMAGE_GEN)
+.DEFAULT_GOAL := main.hex
+.PHONY: sim clean
 
-# Generate final executable from .text (defined by platform-specific linker script)
-main.bin: $(current_dir)/main.elf
-	@$(OBJCOPY) -I elf32-little $< -j .text -O binary $@
+$(IMAGE_GEN): $(IMAGE_GEN).c
+	gcc -Wall -O -g $< -o $@
 
-# Disassembly listing of main.elf (relative name keeps the header "main.elf: file format ...")
-main.asm: $(current_dir)/main.elf
-	@$(OBJDUMP) $(OBJDUMP_FLAGS) $(notdir $<) > $@
+main.bin: main.elf
+	@$(RISCV_PREFIX)objcopy -I elf32-little $< -j .text -O binary $@
 
-# Generate CELLRV32 RAW executable image in plain hex format (main.bin must stay the first prerequisite: $<)
-main.hex: main.bin main.asm $(IMAGE_GEN)
-	@set -e
-	@$(IMAGE_GEN) -raw_hex $< $@ $(shell basename $(CURDIR))
+main.asm: main.elf                       # relative name keeps the "main.elf: file format" header
+	@$(RISCV_PREFIX)objdump $(OBJDUMP_FLAGS) $< > $@
 
-# Remove artifacts (main.elf is an input and is kept)
+main.hex: main.bin main.asm $(IMAGE_GEN) # main.bin must stay first ($<)
+	@$(IMAGE_GEN) -raw_hex $< $@ $(notdir $(CURDIR))
+
+# setup -> simulate -> copy the UART sim-mode dump to the signature file
+sim: clean main.hex
+	@rm -f $(UART_OUT) $(SIGNATURE)
+	@$(SETUP_SCRIPT)
+	@$(SIM_SCRIPT) $(SIM_ARGS)
+	@test -s $(UART_OUT) || { echo "error: $(UART_OUT) missing or empty (timeout/hang?)"; exit 1; }
+	@cp $(UART_OUT) $(SIGNATURE) && echo "signature: $(SIGNATURE) ($$(wc -l < $(SIGNATURE)) lines)"
+
 clean:
-	@rm -f *.o *.bin *.out *.hex *.asm *.signature
+	@rm -f *.bin *.hex *.asm *.out *.signature
