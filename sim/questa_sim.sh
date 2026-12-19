@@ -7,7 +7,7 @@ cd $(dirname "$0")
 VSIM="${VSIM:-vsim.exe}"
 
 # Start simulation
-QUESTA_TIMEOUT="2ms"
+QUESTA_TIMEOUT="100ms" # prevent simulation from running forever in case of a deadlock
 
 # custom arguments
 QUESTA_RUN_ARGS="${@}"

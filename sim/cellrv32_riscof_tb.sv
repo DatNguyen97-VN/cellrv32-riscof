@@ -23,7 +23,7 @@ module cellrv32_riscof_tb #(
   parameter bit    RISCV_E      = 1'b0, // embedded ISA extension
   parameter bit    RISCV_M      = 1'b0, // hardware mul/div ISA extension
   parameter bit    RISCV_U      = 1'b0, // user-mode ISA extension
-  parameter bit    RISCV_Zfinx  = 1'b0, // FP32 ISA extension
+  parameter bit    RISCV_F      = 1'b0, // FP32 ISA extension
   parameter bit    RISCV_Zhinx  = 1'b0, // FP16 ISA extension
   parameter bit    RISCV_Zicond = 1'b0  // conditional operations ISA extension
 );
@@ -74,7 +74,7 @@ module cellrv32_riscof_tb #(
     .CPU_EXTENSION_RISCV_E        (RISCV_E),
     .CPU_EXTENSION_RISCV_M        (RISCV_M),
     .CPU_EXTENSION_RISCV_U        (RISCV_U),
-    .CPU_EXTENSION_RISCV_Zfinx    (RISCV_Zfinx),
+    .CPU_EXTENSION_RISCV_F        (RISCV_F),
     .CPU_EXTENSION_RISCV_Zhinx    (RISCV_Zhinx),
     .CPU_EXTENSION_RISCV_Zicond   (RISCV_Zicond),
     .CPU_EXTENSION_RISCV_Zicntr   (1'b1),
