@@ -33,9 +33,9 @@ TB_GENERIC = {
     'b':      'RISCV_B',
     'u':      'RISCV_U',
     'a':      None,
+    'f':      'RISCV_F',
     # multi-letter extensions
-    'zfinx':  'RISCV_Zfinx',
-    'zhinx':  'RISCV_Zhinx',
+    'zfh':    None,            # FP16 not implemented in the F core -> warning only
     'zicond': 'RISCV_Zicond',
 }
 
@@ -56,7 +56,7 @@ def isa_extensions(march, test_path=""):
     if head.startswith('g'):                             # G = IMAFD (+Zicsr/Zifencei)
         head = 'imafd' + head[1:]
     exts = set(head)                                     # i e m a c b u ...
-    exts |= set(re.findall(r'z[a-y0-9]+', rest[len(head):]))   # zicsr, zba, zfinx ...
+    exts |= set(re.findall(r'z[a-y0-9]+', rest[len(head):]))   # zicsr, zba, zfh ...
 
     # derived / implied
     if exts & {'zba', 'zbb', 'zbc', 'zbs'}:
@@ -65,8 +65,8 @@ def isa_extensions(march, test_path=""):
         exts.add('c')
     if 'privilege' in test_path:
         exts.add('c')                                    # 'privilege' tests also require C
-    if 'zhinx' in exts:
-        exts.add('zfinx')                                # Zhinx builds on Zfinx
+    if 'zfh' in exts:
+        exts.add('f')                                    # Zfh builds on F
     return exts
 
 

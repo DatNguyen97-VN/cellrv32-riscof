@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Generate cellrv32_isa.yaml (riscv-config ISA spec) from an ISA string.
 
+The yaml contains exactly the extensions you list - nothing is added for you
+(no forced I/E base, no implied extensions); questionable input only produces
+warnings. Z extensions are ordered the way riscv-config requires. If riscv-config is
+installed the ISA string is checked with it (--strict turns a rejection into an error).
+
 Usage:
     gen_isa_yaml.py RV32IF_Zicsr_Zicond
     gen_isa_yaml.py RV32IMACFUZicsr_Zifencei_Zba_Zbb_Zbc_Zbs_Zfh_Zicond -o cellrv32_isa.yaml
+    gen_isa_yaml.py RV32_Zicsr_Zicond          # no base letter at all
     gen_isa_yaml.py --list
 
 Rules
   * Only single-letter extensions that have a bit in `misa` change the misa value
     (A=0, C=2, E=4, F=5, I=8, M=12, U=20). Z* extensions never touch misa.
-  * Implied extensions are added automatically (and reported):
-        F -> Zicsr,  Zfh -> F (and therefore Zicsr)
   * Anything outside the supported set is rejected, so the generated yaml
     can never claim something the core does not implement.
     Add new names to SUPPORTED_Z (or pass --allow Zxyz) when the core grows.
@@ -28,7 +32,7 @@ SINGLE_ORDER = "iemafcu"                      # canonical output order
 SUPPORTED_Z = ["Zicsr", "Zifencei", "Zicond", "Zba", "Zbb", "Zbc", "Zbs",
                "Zfh"]
 # extensions implied by another one (GCC/spec behaviour)
-IMPLIES = {"zfh": ["zicsr"]}          # Z-name -> Z-names (single letters handled in parse())
+IMPLIES = {"zfh": ["zicsr"]}   # Zfh also needs the single letter F (checked in parse())
 # extensions that riscv-arch-test needs for almost every test
 RECOMMENDED = ["zicsr"]
 
@@ -67,6 +71,33 @@ hart0:
                wr_illegal:
                  - unchanged
 """
+
+
+# riscv-config (isa_validator.py) wants Z extensions ordered by the category letter
+# (2nd character) using this order, then alphabetically by the 3rd character.
+CANON_ORDER = "IEMAFDQLCBJKTPVNSHU"
+
+
+def z_sort_key(z):
+    idx = CANON_ORDER.find(z[1].upper())
+    return (idx if idx >= 0 else len(CANON_ORDER), z[2:3].lower(), z.lower())
+
+
+def riscv_config_errors(isa):
+    """Ask the installed riscv-config whether it accepts this ISA string.
+
+    Returns a list of error strings ([] = accepted) or None when riscv-config
+    is not importable (then no check is possible).
+    """
+    try:
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            from riscv_config.isa_validator import get_extension_list
+            _, err, errs = get_extension_list(isa)
+    except Exception:
+        return None
+    return list(errs) if err else []
 
 
 def fail(msg):
@@ -110,10 +141,12 @@ def parse(isa_str, allow):
             fail("duplicate extension '%s'" % ch.upper())
         singles.append(ch)
 
+    notes = []
     if "i" in singles and "e" in singles:
-        fail("choose either I or E as base ISA, not both")
+        notes.append("warning: both I and E are listed")
     if "i" not in singles and "e" not in singles:
-        fail("a base ISA (I or E) is required")
+        notes.append("warning: no I/E base listed; riscv-config (so RISCOF) rejects "
+                     "ISA strings without I or E")
 
     known = {z.lower() for z in SUPPORTED_Z} | {a.lower() for a in allow}
     zs = split_z(ztext, known)
@@ -121,27 +154,19 @@ def parse(isa_str, allow):
         fail("duplicate Z extension in ISA string")
     zs = set(zs)
 
-    # add implied extensions
-    notes = []
-    changed = True
-    while changed:
-        changed = False
-        for z in list(zs):
-            for imp in IMPLIES.get(z, []):
-                if imp not in zs:
-                    zs.add(imp)
-                    notes.append("note: %s implies %s -> added" % (z.capitalize(), imp.capitalize()))
-                    changed = True
-    # F / Zfh need Zicsr (fcsr, fflags, frm); Zfh needs the F register file
-    if "zfh" in zs and "f" not in singles:
-        singles.append("f")
-        notes.append("note: Zfh implies F -> added")
+    # implied extensions are NOT added: the yaml contains exactly what was asked for
+    for z in sorted(zs):
+        for imp in IMPLIES.get(z, []):
+            if imp not in zs:
+                notes.append("warning: %s normally implies %s, which is not listed"
+                             % (z.capitalize(), imp.capitalize()))
     if "f" in singles and "zicsr" not in zs:
-        zs.add("zicsr")
-        notes.append("note: F implies Zicsr -> added")
+        notes.append("warning: F normally implies Zicsr, which is not listed")
+    if "zfh" in zs and "f" not in singles:
+        notes.append("warning: Zfh normally implies F, which is not listed")
     for r in RECOMMENDED:
         if r not in zs:
-            notes.append("warning: %s is not in the ISA string; arch-test needs it for "
+            notes.append("warning: %s is not listed; arch-test needs it for "
                          "CSR access in most tests" % r.capitalize())
     return singles, zs, notes, {a.lower(): a for a in allow}
 
@@ -153,11 +178,9 @@ def build(isa_str, allow=()):
     for ch in singles:
         ext |= 1 << MISA_BITS[ch]
 
-    order = [z.lower() for z in SUPPORTED_Z] + [a.lower() for a in allow if a.lower() not in
-                                                  [z.lower() for z in SUPPORTED_Z]]
     names = {z.lower(): z for z in SUPPORTED_Z}
     names.update(extra_names)
-    z_out = [names[z] for z in order if z in zs]
+    z_out = [names[z] for z in sorted(zs, key=z_sort_key)]
 
     letters = "".join(c.upper() for c in SINGLE_ORDER if c in singles)
     # same style as the existing file: letters, first Z ext glued, rest with '_'
@@ -173,6 +196,9 @@ def main():
                     help="output file (default cellrv32_isa.yaml; '-' for stdout)")
     ap.add_argument("--allow", action="append", default=[],
                     help="accept an extra Z extension name (no misa bit), repeatable")
+    ap.add_argument("--strict", action="store_true",
+                    help="exit with an error (no file written) when riscv-config would "
+                         "reject the ISA string")
     ap.add_argument("--list", action="store_true", help="list supported extensions")
     a = ap.parse_args()
 
@@ -187,6 +213,16 @@ def main():
     text, isa, ext, notes = build(a.isa, a.allow)
     for n in notes:
         print(n, file=sys.stderr)
+    rc = riscv_config_errors(isa)
+    if rc:
+        for e in rc:
+            print("riscv-config: " + e, file=sys.stderr)
+        if a.strict:
+            sys.exit("error: riscv-config would reject ISA '%s'" % isa)
+        print("warning: riscv-config would reject this ISA string", file=sys.stderr)
+    elif rc is None:
+        print("note: riscv-config not importable here, ISA string not validated",
+              file=sys.stderr)
     if a.output == "-":
         sys.stdout.write(text)
     else:
