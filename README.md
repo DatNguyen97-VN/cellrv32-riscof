@@ -19,7 +19,7 @@ Currently, the following tests are supported:
 - [x] `rv32i_m\privilege` - privileged machine architecture
 - [x] `rv32i_m\Zifencei` - instruction stream synchronization
 - [x] `rv32i_m\Zicond` - integer conditional operations
-- [ ] `rv32i_m\F` - single-precision floating-point operations
+- [X] `rv32i_m\F` - single-precision floating-point operations
 - [ ] `rv32i_m\Zfh` - half-precision floating-point operations
 
 :bulb: The general structure of this repository was setup according to the
